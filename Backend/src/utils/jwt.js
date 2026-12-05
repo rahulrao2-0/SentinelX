@@ -1,20 +1,34 @@
 import jwt from "jsonwebtoken";
-import dotenv from "dotenv";
-dotenv.config();
+import "../config/env.js";
 
-export const createToken = (user) => {
-    const payload = {
-        id: user.id,
-        email: user.email,
-        role: user.role
-    };
-    return jwt.sign(payload, process.env.JWT_SECRET, { expiresIn: '1d' });
+const getJwtSecret = () => {
+  const secret = process.env.JWT_SECRET?.trim();
+  if (!secret) {
+    throw new Error("JWT_SECRET is not configured in environment variables");
+  }
+  return secret;
 };
 
+/**
+ * Create a signed JWT containing user identity and tenant projectId.
+ */
+export const createToken = (user) => {
+  const payload = {
+    id: user.id,
+    email: user.email,
+    role: user.role,
+    projectId: user.projectId,
+  };
+  return jwt.sign(payload, getJwtSecret(), { expiresIn: "1d" });
+};
+
+/**
+ * Verify a JWT string and return its decoded payload, or null if invalid.
+ */
 export const verifyToken = (token) => {
-    try {
-        return jwt.verify(token, process.env.JWT_SECRET);
-    } catch (err) {
-        return null;
-    }
+  try {
+    return jwt.verify(token, getJwtSecret());
+  } catch {
+    return null;
+  }
 };

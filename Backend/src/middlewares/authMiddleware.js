@@ -1,19 +1,24 @@
-import jwt from "jsonwebtoken";
-import dotenv from "dotenv";
-dotenv.config();
+import { verifyToken } from "../utils/jwt.js";
 
+/**
+ * Authenticate requests via accessToken cookie or Bearer Authorization header.
+ */
 export const authenticateToken = (req, res, next) => {
-    const token = req.cookies?.accessToken;
+  const authHeader = req.headers.authorization;
+  const bearerToken = authHeader?.startsWith("Bearer ")
+    ? authHeader.slice(7).trim()
+    : null;
+  const token = req.cookies?.accessToken || bearerToken;
 
-    if (!token) {
-        return res.status(401).json({ message: "Access token required" });
-    }
+  if (!token) {
+    return res.status(401).json({ message: "Access token required" });
+  }
 
-    jwt.verify(token, process.env.JWT_SECRET, (err, user) => {
-        if (err) {
-            return res.status(403).json({ message: "Invalid or expired token" });
-        }
-        req.user = user;
-        next();
-    });
+  const user = verifyToken(token);
+  if (!user) {
+    return res.status(403).json({ message: "Invalid or expired token" });
+  }
+
+  req.user = user;
+  next();
 };

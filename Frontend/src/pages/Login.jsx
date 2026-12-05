@@ -10,7 +10,6 @@ import {
   Tab,
   Alert,
   Chip,
-  Divider,
   InputAdornment,
   IconButton
 } from '@mui/material';
@@ -27,6 +26,38 @@ import {
 } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+
+const BaseUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+
+/**
+ * Send an authentication request to the backend and throw a readable error on failure.
+ */
+async function postAuth(endpoint, payload) {
+  let response;
+  try {
+    response = await fetch(`${BaseUrl}${endpoint}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    throw new Error('Unable to reach SentinelX server. Make sure the backend is running on port 3000.');
+  }
+
+  let data = {};
+  try {
+    data = await response.json();
+  } catch {
+    // Non-JSON response body
+  }
+
+  if (!response.ok) {
+    throw new Error(data.message || `Request failed with status ${response.status}`);
+  }
+
+  return data;
+}
 
 export default function Login() {
   // Tab 0 = Sign In, Tab 1 = Create Project (Admin), Tab 2 = Join Project (Engineer)
@@ -59,142 +90,45 @@ export default function Login() {
     setLoading(true);
 
     try {
+      let data;
+
       if (tab === 0) {
-        // --- 1. SIGN IN (Existing user: admin or engineer) ---
-        if (!email || !password) {
+        if (!email.trim() || !password) {
           setErrorMsg('Please enter both email and password.');
-          setLoading(false);
           return;
         }
-
-        // Try calling backend if running
-        try {
-          const response = await fetch('/api/auth/login', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email, password })
-          });
-
-          if (response.ok) {
-            const data = await response.json();
-            login(data.user || data);
-            navigate('/');
-            return;
-          }
-        } catch {
-          // Backend offline - proceed with consistent session matching schema
-        }
-
-        // Fallback user matching schema
-        const loggedUser = {
-          id: 'usr_' + Math.random().toString(36).substring(2, 9),
-          name: email.split('@')[0],
-          email: email,
-          role: email.includes('admin') ? 'admin' : 'engineer',
-          projectId: 'proj_localmart_101',
-          projectName: 'Local Mart',
-          apiKey: 'sk_localmart_abc123'
-        };
-
-        login(loggedUser);
-        navigate('/');
-
+        data = await postAuth('/api/auth/LoginUser', {
+          email: email.trim(),
+          password,
+        });
       } else if (tab === 1) {
-        // --- 2. CREATE PROJECT & ADMIN ACCOUNT ---
-        // Creates record in 'projects' table & 'users' table with role='admin'
-        if (!name || !email || !password || !projectName) {
+        if (!name.trim() || !email.trim() || !password || !projectName.trim()) {
           setErrorMsg('All fields are required to create a project.');
-          setLoading(false);
           return;
         }
-
-        const newProjectId = 'proj_' + Math.random().toString(36).substring(2, 9);
-        const cleanProjectSlug = projectName.toLowerCase().replace(/[^a-z0-9]/g, '');
-        const generatedApiKey = `sk_${cleanProjectSlug}_${Math.random().toString(36).substring(2, 10)}`;
-
-        // Try calling backend if running
-        try {
-          const response = await fetch('/api/auth/signup', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              name,
-              email,
-              password,
-              projectName,
-              role: 'admin'
-            })
-          });
-
-          if (response.ok) {
-            const data = await response.json();
-            login(data.user || data);
-            navigate('/');
-            return;
-          }
-        } catch {
-          // Backend offline - use structured project and admin user
-        }
-
-        const adminUser = {
-          id: 'usr_' + Math.random().toString(36).substring(2, 9),
-          projectId: newProjectId,
-          name: name,
-          email: email,
-          role: 'admin',
-          projectName: projectName,
-          apiKey: generatedApiKey
-        };
-
-        login(adminUser);
-        navigate('/');
-
-      } else if (tab === 2) {
-        // --- 3. JOIN EXISTING PROJECT AS ENGINEER ---
-        // Creates record in 'users' table with role='engineer', referencing projects.id
-        if (!name || !email || !password || !projectKey) {
+        data = await postAuth('/api/auth/SignupProjectAdministrator', {
+          name: name.trim(),
+          email: email.trim(),
+          password,
+          projectName: projectName.trim(),
+        });
+      } else {
+        if (!name.trim() || !email.trim() || !password || !projectKey.trim()) {
           setErrorMsg('Please enter your details and the Project ID or API Key.');
-          setLoading(false);
           return;
         }
-
-        // Try calling backend if running
-        try {
-          const response = await fetch('/api/auth/signup', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              name,
-              email,
-              password,
-              projectKey,
-              role: 'engineer'
-            })
-          });
-
-          if (response.ok) {
-            const data = await response.json();
-            login(data.user || data);
-            navigate('/');
-            return;
-          }
-        } catch {
-          // Backend offline - use engineer user linked to the provided project
-        }
-
-        const engineerUser = {
-          id: 'usr_' + Math.random().toString(36).substring(2, 9),
-          projectId: projectKey.startsWith('proj_') ? projectKey : 'proj_localmart_101',
-          name: name,
-          email: email,
-          role: 'engineer',
-          projectName: 'Team Project',
-          apiKey: projectKey
-        };
-
-        login(engineerUser);
-        navigate('/');
+        data = await postAuth('/api/auth/SignupProjectEngineer', {
+          name: name.trim(),
+          email: email.trim(),
+          password,
+          projectKey: projectKey.trim(),
+        });
       }
+
+      login(data.user || data);
+      navigate('/');
+    } catch (err) {
+      setErrorMsg(err.message || 'Authentication failed.');
     } finally {
       setLoading(false);
     }
