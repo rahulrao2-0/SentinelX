@@ -37,7 +37,7 @@ export const startConsumer = async (io) => {
         const logData = JSON.parse(logString);
         
         // Push the log to the single test room via Socket.io
-        io.to('test-room').emit('new_log', logData);
+        io.to('').emit('new_log', logData);
         console.log(`[Socket.io] Emitted log to 'test-room'`);
         
       } catch (err) {

@@ -16,7 +16,7 @@ const PORT = Number(process.env.PORT) || 3000;
 
 // Create HTTP server to attach Socket.io
 const httpServer = createServer(app);
-const io = new Server(httpServer, {
+export const io = new Server(httpServer, {
   cors: {
     origin: true,
     credentials: true,
@@ -36,23 +36,13 @@ app.use(express.json({ limit: "50mb" })); // Increased limit to handle massive l
 app.use("/api/auth", authRoutes);
 app.use("/api/logs", logsRoutes);
 
-// Socket.io Setup
-io.on("connection", (socket) => {
-  console.log(`[Socket.io] Client connected: ${socket.id}`);
-
-  // Automatically join the single test room for testing
-  socket.join("test-room");
-  console.log(`[Socket.io] Client ${socket.id} joined 'test-room'`);
-
-  socket.on("disconnect", () => {
-    console.log(`[Socket.io] Client disconnected: ${socket.id}`);
-  });
-});
 
 // Start HTTP server immediately
 httpServer.listen(PORT, () => {
   console.log(`🚀 SentinelX API Server is running on http://localhost:${PORT}`);
 });
+
+
 
 // Initialize database and Kafka services concurrently in the background
 const initServices = async () => {
