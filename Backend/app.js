@@ -10,6 +10,7 @@ import authRoutes from "./src/routes/auth.js";
 import logsRoutes from "./src/routes/logs.js";
 import { connectProducer } from "./src/kafka/producer.js";
 import { startConsumer } from "./src/kafka/consumer.js";
+import { initSocket } from "./src/services/Socket.js";
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -22,6 +23,8 @@ export const io = new Server(httpServer, {
     credentials: true,
   },
 });
+
+initSocket(io);
 
 app.use(
   cors({
@@ -36,13 +39,10 @@ app.use(express.json({ limit: "50mb" })); // Increased limit to handle massive l
 app.use("/api/auth", authRoutes);
 app.use("/api/logs", logsRoutes);
 
-
 // Start HTTP server immediately
 httpServer.listen(PORT, () => {
   console.log(`🚀 SentinelX API Server is running on http://localhost:${PORT}`);
 });
-
-
 
 // Initialize database and Kafka services concurrently in the background
 const initServices = async () => {

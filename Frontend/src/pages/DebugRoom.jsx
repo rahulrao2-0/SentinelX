@@ -17,6 +17,7 @@ import {
   alpha
 } from '@mui/material';
 import { Send as SendIcon, FiberManualRecord as LiveIcon, CheckCircle as ResolveIcon, AutoFixHigh as AiIcon } from '@mui/icons-material';
+import { useAuth } from '../context/AuthContext';
 
 const mockChat = [
   { id: 1, user: 'SentinelX AI', initial: 'AI', message: 'Anomaly detected: Database connection failures spiked by 500% in the last 2 minutes. Alerting on-call.', time: '14:02', isAi: true },
@@ -25,6 +26,7 @@ const mockChat = [
 ];
 
 export default function DebugRoom() {
+  const { user } = useAuth();
   const [chatInput, setChatInput] = useState('');
   
   const formatTime = (isoString) => {
@@ -96,10 +98,19 @@ export default function DebugRoom() {
 
   // Socket.io connection
   useEffect(() => {
-    const socket = io('http://localhost:3000'); // Connect to Node.js backend
+    const socket = io('http://localhost:3000', { withCredentials: true });// Connect to Node.js backend
 
     socket.on('connect', () => {
       console.log('Connected to SentinelX Live Stream');
+    });
+
+    socket.on('connect_error', (err) => {
+      logQueue.current.push({
+        id: Math.random().toString(36).substring(2, 10),
+        time: formatTime(),
+        text: `[Socket.io] Connection error: ${err.message}`,
+        error: true,
+      });
     });
 
     // Listen for the event emitted by Kafka Consumer
@@ -135,7 +146,7 @@ export default function DebugRoom() {
             />
           </Box>
           <Typography variant="body2" color="text.secondary">
-            Room ID: #room_789 • 2 Engineers Online
+            Room: live_logs_{user?.projectId || 'unknown'} • Project: {user?.projectName || 'SentinelX'}
           </Typography>
         </Box>
         <IconButton 

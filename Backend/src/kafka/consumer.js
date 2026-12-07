@@ -1,6 +1,6 @@
-import { kafka } from './config.js';
+import { kafka } from "./config.js";
 
-const consumer = kafka.consumer({ groupId: 'live-stream-group' });
+const consumer = kafka.consumer({ groupId: "live-stream-group" });
 const admin = kafka.admin();
 
 export const startConsumer = async (io) => {
@@ -8,11 +8,11 @@ export const startConsumer = async (io) => {
   await admin.connect();
   try {
     await admin.createTopics({
-      topics: [{ topic: 'logs-raw' }],
+      topics: [{ topic: "logs-raw" }],
       waitForLeaders: true,
     });
     console.log('✅ Topic "logs-raw" ensured');
-  } catch (err) {
+  } catch {
     // It's okay if it already exists
   } finally {
     await admin.disconnect();
@@ -20,28 +20,31 @@ export const startConsumer = async (io) => {
 
   // 2. Now start the consumer safely
   await consumer.connect();
-  console.log('✅ Kafka Consumer connected');
+  console.log("✅ Kafka Consumer connected");
 
   // Subscribe to the topic
-  await consumer.subscribe({ topic: 'logs-raw', fromBeginning: false });
+  await consumer.subscribe({ topic: "logs-raw", fromBeginning: false });
 
   // Start processing messages
   await consumer.run({
-    eachMessage: async ({ topic, partition, message }) => {
+    eachMessage: async ({ message }) => {
+      if (!message.value) return;
       const logString = message.value.toString();
-      console.log(`[Kafka Consumer] Received log from Kafka:`, logString);
 
-      console.log(`[Kafka Consumer] Log content: ${message.value.toString()}`);
-      
       try {
         const logData = JSON.parse(logString);
-        
-        // Push the log to the single test room via Socket.io
-        io.to('').emit('new_log', logData);
-        console.log(`[Socket.io] Emitted log to 'test-room'`);
-        
+        const projectId = logData.projectId;
+
+        if (!projectId) {
+          console.warn("[Kafka Consumer] Skipping log without projectId");
+          return;
+        }
+
+        const room = `live_logs_${projectId}`;
+        io.to(room).emit("new_log", logData);
+        console.log(`[Socket.io] Emitted log to '${room}'`);
       } catch (err) {
-        console.error('Failed to parse log message from Kafka', err);
+        console.error("Failed to parse log message from Kafka", err);
       }
     },
   });
