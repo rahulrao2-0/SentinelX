@@ -12,6 +12,9 @@ import { connectProducer } from "./src/kafka/producer.js";
 import { startConsumer } from "./src/kafka/consumer.js";
 import { initSocket } from "./src/services/Socket.js";
 
+import {initRedis} from "./src/config/redis.js";
+import {initElasticsearch} from "./src/config/elasticsearch.js";
+
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 
@@ -47,7 +50,7 @@ httpServer.listen(PORT, () => {
 // Initialize database and Kafka services concurrently in the background
 const initServices = async () => {
   try {
-    await connectDB();
+    await Promise.all([ connectDB(),initRedis(),initElasticsearch()]);
 
     // Connect Kafka Producer and Consumer concurrently without blocking server startup
     await Promise.all([connectProducer(), startConsumer(io)]);
