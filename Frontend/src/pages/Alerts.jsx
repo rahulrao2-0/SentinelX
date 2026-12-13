@@ -1,101 +1,143 @@
-import React, { useState } from 'react';
-import { 
-  Box, 
-  Typography, 
-  Button, 
-  Card, 
-  CardContent, 
-  Grid, 
-  Chip, 
-  Switch, 
-  Divider, 
-  Dialog, 
-  DialogTitle, 
-  DialogContent, 
-  DialogActions, 
-  TextField, 
-  MenuItem, 
-  FormControl, 
-  InputLabel, 
-  Select, 
-  alpha 
+import React, { useState, useEffect } from 'react';
+import {
+  Box,
+  Typography,
+  Button,
+  Card,
+  CardContent,
+  Grid,
+  Chip,
+  Switch,
+  Divider,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  TextField,
+  MenuItem,
+  FormControl,
+  InputLabel,
+  Select,
+  Alert,
+  IconButton,
+  CircularProgress,
+  alpha,
 } from '@mui/material';
-import { Add as AddIcon, Code as CodeIcon, NotificationsActive } from '@mui/icons-material';
-import { useAuth } from '../context/AuthContext';
+import {
+  Add as AddIcon,
+  Code as CodeIcon,
+  NotificationsActive,
+  Delete as DeleteIcon,
+  Link as WebhookIcon,
+} from '@mui/icons-material';
 
-// Mock rules matching the 'alert_rules' table:
-// (id, project_id, name, target_service, log_level, threshold_count, time_window_minutes, is_active)
-const initialRules = [
-  { 
-    id: 'rule_1', 
-    project_id: 'proj_localmart_101', 
-    name: 'High Error Rate', 
-    target_service: null, // NULL = all services
-    log_level: 'error', 
-    threshold_count: 50, 
-    time_window_minutes: 5, 
-    is_active: true 
-  },
-  { 
-    id: 'rule_2', 
-    project_id: 'proj_localmart_101', 
-    name: 'DB Connection Timeout', 
-    target_service: 'payment-service', 
-    log_level: 'error', 
-    threshold_count: 5, 
-    time_window_minutes: 1, 
-    is_active: true 
-  },
-  { 
-    id: 'rule_3', 
-    project_id: 'proj_localmart_101', 
-    name: 'Spike in 500 Responses', 
-    target_service: 'api-gateway', 
-    log_level: 'warn', 
-    threshold_count: 100, 
-    time_window_minutes: 10, 
-    is_active: false 
-  },
-];
+const BaseUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
 export default function Alerts() {
-  const { user } = useAuth();
-  const [rules, setRules] = useState(initialRules);
+  const [rules, setRules] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
   const [openDialog, setOpenDialog] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
-  // New Rule Form matching table columns
+  // New Rule Form matching alert_rules columns
   const [name, setName] = useState('');
   const [targetService, setTargetService] = useState('');
   const [logLevel, setLogLevel] = useState('error');
-  const [thresholdCount, setThresholdCount] = useState(25);
-  const [timeWindowMinutes, setTimeWindowMinutes] = useState(5);
+  const [thresholdCount, setThresholdCount] = useState(5);
+  const [timeWindowMinutes, setTimeWindowMinutes] = useState(1);
+  const [webhookUrl, setWebhookUrl] = useState('');
 
-  const handleToggle = (id) => {
-    setRules((prev) =>
-      prev.map((r) => (r.id === id ? { ...r, is_active: !r.is_active } : r))
-    );
+  useEffect(() => {
+    let active = true;
+    fetch(`${BaseUrl}/api/alerts`, { credentials: 'include' })
+      .then(async (res) => {
+        const data = await res.json();
+        if (!active) return;
+        if (!res.ok) throw new Error(data.message || 'Failed to load alert rules');
+        setRules(data.rules || []);
+      })
+      .catch((err) => {
+        if (active) setErrorMsg(err.message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleToggle = async (id) => {
+    setErrorMsg('');
+    try {
+      const res = await fetch(`${BaseUrl}/api/alerts/${encodeURIComponent(id)}/toggle`, {
+        method: 'PATCH',
+        credentials: 'include',
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Failed to toggle rule');
+
+      setRules((prev) =>
+        prev.map((r) => (r.id === id ? { ...r, is_active: data.is_active } : r))
+      );
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
   };
 
-  const handleCreateRule = (e) => {
-    e.preventDefault();
-    const newRule = {
-      id: 'rule_' + Math.random().toString(36).substring(2, 8),
-      project_id: user?.projectId || 'proj_localmart_101',
-      name: name.trim(),
-      target_service: targetService.trim() ? targetService.trim() : null,
-      log_level: logLevel,
-      threshold_count: Number(thresholdCount),
-      time_window_minutes: Number(timeWindowMinutes),
-      is_active: true
-    };
+  const handleDeleteRule = async (id) => {
+    setErrorMsg('');
+    try {
+      const res = await fetch(`${BaseUrl}/api/alerts/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Failed to delete rule');
 
-    setRules([newRule, ...rules]);
-    setOpenDialog(false);
-    setName('');
-    setTargetService('');
-    setLogLevel('error');
-    setThresholdCount(25);
-    setTimeWindowMinutes(5);
+      setRules((prev) => prev.filter((r) => r.id !== id));
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  };
+
+  const handleCreateRule = async (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setSubmitting(true);
+
+    try {
+      const res = await fetch(`${BaseUrl}/api/alerts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          name: name.trim(),
+          target_service: targetService.trim() || null,
+          log_level: logLevel,
+          threshold_count: Number(thresholdCount),
+          time_window_minutes: Number(timeWindowMinutes),
+          webhook_url: webhookUrl.trim() || null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Failed to create alert rule');
+
+      setRules((prev) => [data.rule, ...prev]);
+      setOpenDialog(false);
+      setName('');
+      setTargetService('');
+      setLogLevel('error');
+      setThresholdCount(5);
+      setTimeWindowMinutes(1);
+      setWebhookUrl('');
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const getColorByLevel = (level) => {
@@ -112,11 +154,11 @@ export default function Alerts() {
             Alert Rules
           </Typography>
           <Typography variant="body1" color="text.secondary">
-            Configured triggers mapped to the <code>alert_rules</code> table in MySQL.
+            Real-time Kafka + Redis threshold triggers backed by <code>alert_rules</code> in MySQL.
           </Typography>
         </Box>
-        <Button 
-          variant="contained" 
+        <Button
+          variant="contained"
           startIcon={<AddIcon />}
           onClick={() => setOpenDialog(true)}
           sx={{ py: 1, px: 3, borderRadius: 2 }}
@@ -125,90 +167,126 @@ export default function Alerts() {
         </Button>
       </Box>
 
-      <Grid container spacing={3}>
-        {rules.map((rule) => {
-          const color = getColorByLevel(rule.log_level);
-          return (
-            <Grid item xs={12} md={6} lg={4} key={rule.id}>
-              <Card sx={{ 
-                height: '100%', 
-                display: 'flex', 
-                flexDirection: 'column', 
-                transition: 'all 0.2s', 
-                borderTop: `4px solid`, 
-                borderColor: rule.is_active ? `${color}.main` : 'divider', 
-                opacity: rule.is_active ? 1 : 0.65, 
-                '&:hover': { transform: 'translateY(-4px)', boxShadow: '0 8px 24px rgba(0,0,0,0.5)' } 
-              }}>
-                <CardContent sx={{ flexGrow: 1, p: 3 }}>
-                  <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 2 }}>
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                      <Box sx={{ 
-                        p: 1, 
-                        borderRadius: 1.5, 
-                        bgcolor: (theme) => alpha(theme.palette[color].main, 0.15), 
-                        color: `${color}.main`, 
-                        display: 'flex' 
-                      }}>
-                        <NotificationsActive fontSize="small" />
+      {errorMsg && (
+        <Alert severity="error" sx={{ mb: 3, borderRadius: 2 }}>
+          {errorMsg}
+        </Alert>
+      )}
+
+      {loading ? (
+        <Box sx={{ py: 6, display: 'flex', justifyContent: 'center' }}>
+          <CircularProgress />
+        </Box>
+      ) : rules.length === 0 ? (
+        <Alert severity="info" sx={{ borderRadius: 2 }}>
+          No alert rules configured yet. Click <strong>Create Rule</strong> to monitor errors automatically.
+        </Alert>
+      ) : (
+        <Grid container spacing={3}>
+          {rules.map((rule) => {
+            const color = getColorByLevel(rule.log_level);
+            return (
+              <Grid item xs={12} md={6} lg={4} key={rule.id}>
+                <Card sx={{
+                  height: '100%',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  transition: 'all 0.2s',
+                  borderTop: '4px solid',
+                  borderColor: rule.is_active ? `${color}.main` : 'divider',
+                  opacity: rule.is_active ? 1 : 0.65,
+                  '&:hover': { transform: 'translateY(-4px)', boxShadow: '0 8px 24px rgba(0,0,0,0.5)' },
+                }}>
+                  <CardContent sx={{ flexGrow: 1, p: 3 }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 2 }}>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                        <Box sx={{
+                          p: 1,
+                          borderRadius: 1.5,
+                          bgcolor: (theme) => alpha(theme.palette[color].main, 0.15),
+                          color: `${color}.main`,
+                          display: 'flex',
+                        }}>
+                          <NotificationsActive fontSize="small" />
+                        </Box>
+                        <Box>
+                          <Typography variant="h6" sx={{ fontWeight: 600, lineHeight: 1.2 }}>
+                            {rule.name}
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary">
+                            Rule ID: <code>{rule.id}</code>
+                          </Typography>
+                        </Box>
                       </Box>
-                      <Box>
-                        <Typography variant="h6" sx={{ fontWeight: 600, lineHeight: 1.2 }}>
-                          {rule.name}
-                        </Typography>
-                        <Typography variant="caption" color="text.secondary">
-                          Rule ID: <code>{rule.id}</code>
-                        </Typography>
+                      <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                        <Switch
+                          checked={Boolean(rule.is_active)}
+                          onChange={() => handleToggle(rule.id)}
+                          color="primary"
+                        />
+                        <IconButton
+                          size="small"
+                          color="error"
+                          onClick={() => handleDeleteRule(rule.id)}
+                          title="Delete Rule"
+                        >
+                          <DeleteIcon fontSize="small" />
+                        </IconButton>
                       </Box>
                     </Box>
-                    <Switch 
-                      checked={rule.is_active} 
-                      onChange={() => handleToggle(rule.id)} 
-                      color="primary" 
-                    />
-                  </Box>
-                  
-                  <Box sx={{ mb: 2, display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                    <Chip 
-                      icon={<CodeIcon fontSize="small" />} 
-                      label={rule.target_service ? rule.target_service : 'All Services (NULL)'} 
-                      size="small" 
-                      sx={{ bgcolor: 'rgba(255,255,255,0.05)', borderRadius: 1 }} 
-                    />
-                    <Chip 
-                      label={`Level: ${rule.log_level}`} 
-                      size="small" 
-                      color={color} 
-                      variant="outlined" 
-                      sx={{ borderRadius: 1 }} 
-                    />
-                  </Box>
-                  
-                  <Divider sx={{ mb: 2 }} />
-                  
-                  <Typography variant="caption" color="text.secondary" sx={{ textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: 600 }}>
-                    Trigger Condition
-                  </Typography>
-                  <Typography variant="body2" sx={{ 
-                    fontFamily: 'monospace', 
-                    mt: 1, 
-                    bgcolor: 'rgba(0,0,0,0.3)', 
-                    p: 1.5, 
-                    borderRadius: 2, 
-                    border: '1px solid', 
-                    borderColor: 'divider', 
-                    color: rule.is_active ? 'primary.light' : 'text.disabled' 
-                  }}>
-                    IF count &gt;= {rule.threshold_count} in {rule.time_window_minutes} min window
-                  </Typography>
-                </CardContent>
-              </Card>
-            </Grid>
-          );
-        })}
-      </Grid>
 
-      {/* Create Rule Modal mapped to alert_rules table */}
+                    <Box sx={{ mb: 2, display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                      <Chip
+                        icon={<CodeIcon fontSize="small" />}
+                        label={rule.target_service ? rule.target_service : 'All Services'}
+                        size="small"
+                        sx={{ bgcolor: 'rgba(255,255,255,0.05)', borderRadius: 1 }}
+                      />
+                      <Chip
+                        label={`Level: ${rule.log_level}`}
+                        size="small"
+                        color={color}
+                        variant="outlined"
+                        sx={{ borderRadius: 1 }}
+                      />
+                      {rule.webhook_url && (
+                        <Chip
+                          icon={<WebhookIcon fontSize="small" />}
+                          label="Webhook"
+                          size="small"
+                          color="secondary"
+                          variant="outlined"
+                          sx={{ borderRadius: 1 }}
+                        />
+                      )}
+                    </Box>
+
+                    <Divider sx={{ mb: 2 }} />
+
+                    <Typography variant="caption" color="text.secondary" sx={{ textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: 600 }}>
+                      Trigger Condition
+                    </Typography>
+                    <Typography variant="body2" sx={{
+                      fontFamily: 'monospace',
+                      mt: 1,
+                      bgcolor: 'rgba(0,0,0,0.3)',
+                      p: 1.5,
+                      borderRadius: 2,
+                      border: '1px solid',
+                      borderColor: 'divider',
+                      color: rule.is_active ? 'primary.light' : 'text.disabled',
+                    }}>
+                      IF count &gt;= {rule.threshold_count} in {rule.time_window_minutes} min window
+                    </Typography>
+                  </CardContent>
+                </Card>
+              </Grid>
+            );
+          })}
+        </Grid>
+      )}
+
+      {/* Create Rule Modal */}
       <Dialog open={openDialog} onClose={() => setOpenDialog(false)} maxWidth="sm" fullWidth>
         <DialogTitle sx={{ fontWeight: 700 }}>
           Create New Alert Rule
@@ -216,11 +294,11 @@ export default function Alerts() {
         <form onSubmit={handleCreateRule}>
           <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
             <Typography variant="body2" color="text.secondary">
-              Parameters mapped directly to <code>alert_rules</code> columns in MySQL.
+              Triggers live dashboard alerts and optional Discord/Slack notifications when breached.
             </Typography>
 
             <TextField
-              label="Rule Name (name)"
+              label="Rule Name"
               placeholder="e.g., High Error Rate"
               required
               fullWidth
@@ -229,19 +307,19 @@ export default function Alerts() {
             />
 
             <TextField
-              label="Target Service (target_service)"
-              placeholder="e.g., payment-service (Leave empty for NULL / All Services)"
-              helperText="Specific service or leave empty for all microservices"
+              label="Target Service (Optional)"
+              placeholder="e.g., payment-service (Leave empty for All Services)"
+              helperText="Specific microservice name or empty to watch all services"
               fullWidth
               value={targetService}
               onChange={(e) => setTargetService(e.target.value)}
             />
 
             <FormControl fullWidth>
-              <InputLabel>Log Level (log_level)</InputLabel>
+              <InputLabel>Log Level</InputLabel>
               <Select
                 value={logLevel}
-                label="Log Level (log_level)"
+                label="Log Level"
                 onChange={(e) => setLogLevel(e.target.value)}
               >
                 <MenuItem value="error">error</MenuItem>
@@ -253,8 +331,9 @@ export default function Alerts() {
             <Grid container spacing={2}>
               <Grid item xs={6}>
                 <TextField
-                  label="Threshold Count (threshold_count)"
+                  label="Threshold Count"
                   type="number"
+                  inputProps={{ min: 1 }}
                   required
                   fullWidth
                   value={thresholdCount}
@@ -263,8 +342,9 @@ export default function Alerts() {
               </Grid>
               <Grid item xs={6}>
                 <TextField
-                  label="Time Window Minutes (time_window_minutes)"
+                  label="Time Window (Minutes)"
                   type="number"
+                  inputProps={{ min: 1 }}
                   required
                   fullWidth
                   value={timeWindowMinutes}
@@ -272,13 +352,22 @@ export default function Alerts() {
                 />
               </Grid>
             </Grid>
+
+            <TextField
+              label="Discord / Slack Webhook URL (Optional)"
+              placeholder="https://discord.com/api/webhooks/... or https://hooks.slack.com/services/..."
+              helperText="Sends an instant push notification when this alert triggers"
+              fullWidth
+              value={webhookUrl}
+              onChange={(e) => setWebhookUrl(e.target.value)}
+            />
           </DialogContent>
           <DialogActions sx={{ p: 2.5 }}>
             <Button onClick={() => setOpenDialog(false)} color="inherit">
               Cancel
             </Button>
-            <Button type="submit" variant="contained">
-              Save Rule
+            <Button type="submit" variant="contained" disabled={submitting}>
+              {submitting ? 'Saving...' : 'Save Rule'}
             </Button>
           </DialogActions>
         </form>

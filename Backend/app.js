@@ -8,13 +8,16 @@ import { createServer } from "http";
 import { Server } from "socket.io";
 import authRoutes from "./src/routes/auth.js";
 import logsRoutes from "./src/routes/logs.js";
+import alertsRoutes from "./src/routes/alerts.js";
+import incidentsRoutes from "./src/routes/incidents.js";
 import { connectProducer } from "./src/kafka/producer.js";
 import { startConsumer } from "./src/kafka/consumer.js";
 import { startEsWriter } from "./src/kafka/esWriter.js";
+import { startAlertChecker } from "./src/kafka/alertChecker.js";
+import { ensureAlertColumns } from "./src/controllers/alerts.js";
 import { initSocket } from "./src/services/Socket.js";
-
-import {initRedis} from "./src/config/redis.js";
-import {initElasticsearch} from "./src/config/elasticsearch.js";
+import { initRedis } from "./src/config/redis.js";
+import { initElasticsearch } from "./src/config/elasticsearch.js";
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -42,19 +45,26 @@ app.use(express.json({ limit: "50mb" })); // Increased limit to handle massive l
 // Routes
 app.use("/api/auth", authRoutes);
 app.use("/api/logs", logsRoutes);
+app.use("/api/alerts", alertsRoutes);
+app.use("/api/incidents", incidentsRoutes);
 
 // Start HTTP server immediately
 httpServer.listen(PORT, () => {
   console.log(`🚀 SentinelX API Server is running on http://localhost:${PORT}`);
 });
 
-// Initialize database and Kafka services concurrently in the background
+// Initialize database, cache, search, and Kafka services concurrently
 const initServices = async () => {
   try {
-    await Promise.all([ connectDB(),initRedis(),initElasticsearch()]);
+    await Promise.all([connectDB(), initRedis(), initElasticsearch()]);
+    await ensureAlertColumns();
 
-    // Connect Kafka Producer and Consumer concurrently without blocking server startup
-    await Promise.all([connectProducer(), startConsumer(io), startEsWriter()]);
+    await Promise.all([
+      connectProducer(),
+      startConsumer(io),
+      startEsWriter(),
+      startAlertChecker(io),
+    ]);
     console.log("✅ Kafka services initialized");
   } catch (err) {
     console.error("❌ Failed to initialize background services:", err);
