@@ -19,6 +19,8 @@ import {
 import { Send as SendIcon, FiberManualRecord as LiveIcon, CheckCircle as ResolveIcon, AutoFixHigh as AiIcon } from '@mui/icons-material';
 import { useAuth } from '../context/AuthContext';
 
+const BaseUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+
 const mockChat = [
   { id: 1, user: 'SentinelX AI', initial: 'AI', message: 'Anomaly detected: Database connection failures spiked by 500% in the last 2 minutes. Alerting on-call.', time: '14:02', isAi: true },
   { id: 2, user: 'Alice (DevOps)', initial: 'A', message: 'I see the alert. Looks like the DB connection pool is exhausted.', time: '14:03', isAi: false },
@@ -98,7 +100,7 @@ export default function DebugRoom() {
 
   // Socket.io connection
   useEffect(() => {
-    const socket = io('http://localhost:3000', { withCredentials: true });// Connect to Node.js backend
+    const socket = io(BaseUrl, { withCredentials: true }); // Connect to Node.js backend
 
     socket.on('connect', () => {
       console.log('Connected to SentinelX Live Stream');
