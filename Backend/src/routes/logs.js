@@ -7,6 +7,7 @@ import {
   searchLogs,
   getTraceById,
   getLogStats,
+  getProjectServices,
 } from "../services/elasticApi.js";
 
 const router = express.Router();
@@ -46,20 +47,35 @@ router.post("/ingest", apiKeyMiddleware, ingestRateLimiter, async (req, res) => 
   }
 });
 
-// GET /api/logs/search?q=...&level=...&service=...&size=50
+// GET /api/logs/search?q=...&level=...&service=...&size=50&fresh=1
 router.get("/search", authenticateToken, async (req, res) => {
   try {
+    const freshParam = req.query.fresh;
     const result = await searchLogs({
       projectId: req.user.projectId,
       q: typeof req.query.q === "string" ? req.query.q : "",
       level: typeof req.query.level === "string" ? req.query.level : null,
       service: typeof req.query.service === "string" ? req.query.service : null,
       size: req.query.size,
+      bypassCache: freshParam === "1" || freshParam === "true",
     });
     return res.status(200).json({ success: true, ...result });
   } catch (err) {
     console.error("Search logs error:", err);
     return res.status(500).json({ success: false, message: "Search failed" });
+  }
+});
+
+// GET /api/logs/services
+router.get("/services", authenticateToken, async (req, res) => {
+  try {
+    const services = await getProjectServices(req.user.projectId);
+    return res.status(200).json({ success: true, services });
+  } catch (err) {
+    console.error("Project services error:", err);
+    return res
+      .status(500)
+      .json({ success: false, message: "Failed to fetch project services" });
   }
 });
 

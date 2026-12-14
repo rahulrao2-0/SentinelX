@@ -21,6 +21,7 @@ import {
   Alert,
   IconButton,
   CircularProgress,
+  Stack,
   alpha,
 } from '@mui/material';
 import {
@@ -29,9 +30,10 @@ import {
   NotificationsActive,
   Delete as DeleteIcon,
   Link as WebhookIcon,
+  AutoAwesome as AnomalyIcon,
 } from '@mui/icons-material';
 
-const BaseUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+const BaseUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
 export default function Alerts() {
   const [rules, setRules] = useState([]);
@@ -40,7 +42,6 @@ export default function Alerts() {
   const [openDialog, setOpenDialog] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  // New Rule Form matching alert_rules columns
   const [name, setName] = useState('');
   const [targetService, setTargetService] = useState('');
   const [logLevel, setLogLevel] = useState('error');
@@ -147,13 +148,21 @@ export default function Alerts() {
   };
 
   return (
-    <Box>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 4 }}>
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+      <Box
+        sx={{
+          display: 'flex',
+          flexDirection: { xs: 'column', sm: 'row' },
+          justifyContent: 'space-between',
+          alignItems: { xs: 'stretch', sm: 'center' },
+          gap: 2,
+        }}
+      >
         <Box>
           <Typography variant="h4" gutterBottom>
             Alert Rules
           </Typography>
-          <Typography variant="body1" color="text.secondary">
+          <Typography variant="body2" color="text.secondary">
             Real-time Kafka + Redis threshold triggers backed by <code>alert_rules</code> in MySQL.
           </Typography>
         </Box>
@@ -161,64 +170,92 @@ export default function Alerts() {
           variant="contained"
           startIcon={<AddIcon />}
           onClick={() => setOpenDialog(true)}
-          sx={{ py: 1, px: 3, borderRadius: 2 }}
+          sx={{ py: 1.15, px: 3, alignSelf: { xs: 'stretch', sm: 'auto' } }}
         >
           Create Rule
         </Button>
       </Box>
 
       {errorMsg && (
-        <Alert severity="error" sx={{ mb: 3, borderRadius: 2 }}>
+        <Alert severity="error" sx={{ borderRadius: 2.5 }}>
           {errorMsg}
         </Alert>
       )}
+
+      <Card sx={{ borderLeft: '4px solid', borderLeftColor: 'secondary.main' }}>
+        <CardContent sx={{ p: { xs: 2, sm: 2.5 }, display: 'flex', justifyContent: 'space-between', alignItems: { xs: 'flex-start', sm: 'center' }, flexDirection: { xs: 'column', sm: 'row' }, gap: 1.5 }}>
+          <Stack direction="row" spacing={1.5} alignItems="center">
+            <Box sx={{ p: 1, borderRadius: 2, bgcolor: (theme) => alpha(theme.palette.secondary.main, 0.14), color: 'secondary.light', display: 'flex' }}>
+              <AnomalyIcon fontSize="small" />
+            </Box>
+            <Box>
+              <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+                Auto Anomaly Spike Detector (Built-In)
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                Monitors every service independently in Kafka (Median/MAD Z-score baseline) without manual rules. Fires when errors/min &ge; max(5, 2&times; median).
+              </Typography>
+            </Box>
+          </Stack>
+          <Chip label="ACTIVE PER SERVICE" size="small" color="secondary" variant="outlined" />
+        </CardContent>
+      </Card>
 
       {loading ? (
         <Box sx={{ py: 6, display: 'flex', justifyContent: 'center' }}>
           <CircularProgress />
         </Box>
       ) : rules.length === 0 ? (
-        <Alert severity="info" sx={{ borderRadius: 2 }}>
+        <Alert severity="info" sx={{ borderRadius: 2.5 }}>
           No alert rules configured yet. Click <strong>Create Rule</strong> to monitor errors automatically.
         </Alert>
       ) : (
-        <Grid container spacing={3}>
+        <Grid container spacing={{ xs: 2.5, md: 3 }}>
           {rules.map((rule) => {
             const color = getColorByLevel(rule.log_level);
             return (
-              <Grid item xs={12} md={6} lg={4} key={rule.id}>
-                <Card sx={{
-                  height: '100%',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  transition: 'all 0.2s',
-                  borderTop: '4px solid',
-                  borderColor: rule.is_active ? `${color}.main` : 'divider',
-                  opacity: rule.is_active ? 1 : 0.65,
-                  '&:hover': { transform: 'translateY(-4px)', boxShadow: '0 8px 24px rgba(0,0,0,0.5)' },
-                }}>
-                  <CardContent sx={{ flexGrow: 1, p: 3 }}>
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 2 }}>
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                        <Box sx={{
-                          p: 1,
-                          borderRadius: 1.5,
-                          bgcolor: (theme) => alpha(theme.palette[color].main, 0.15),
-                          color: `${color}.main`,
-                          display: 'flex',
-                        }}>
+              <Grid size={{ xs: 12, md: 6, lg: 4 }} key={rule.id}>
+                <Card
+                  sx={{
+                    height: '100%',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    transition: 'transform 0.2s ease, box-shadow 0.2s ease',
+                    borderTop: '4px solid',
+                    borderTopColor: rule.is_active ? `${color}.main` : 'divider',
+                    opacity: rule.is_active ? 1 : 0.65,
+                    '&:hover': {
+                      transform: 'translateY(-3px)',
+                      boxShadow: '0 12px 28px rgba(2,6,23,0.6)',
+                    },
+                  }}
+                >
+                  <CardContent sx={{ flexGrow: 1, p: { xs: 2.5, sm: 3 }, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1.5 }}>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }}>
+                        <Box
+                          sx={{
+                            p: 1.1,
+                            borderRadius: 2.5,
+                            bgcolor: (theme) => alpha(theme.palette[color].main, 0.14),
+                            color: `${color}.main`,
+                            display: 'flex',
+                            flexShrink: 0,
+                          }}
+                        >
                           <NotificationsActive fontSize="small" />
                         </Box>
-                        <Box>
-                          <Typography variant="h6" sx={{ fontWeight: 600, lineHeight: 1.2 }}>
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography variant="h6" sx={{ lineHeight: 1.25 }} noWrap>
                             {rule.name}
                           </Typography>
                           <Typography variant="caption" color="text.secondary">
-                            Rule ID: <code>{rule.id}</code>
+                            ID: <code>{rule.id}</code>
                           </Typography>
                         </Box>
                       </Box>
-                      <Box sx={{ display: 'flex', alignItems: 'center' }}>
+
+                      <Stack direction="row" spacing={0.5} alignItems="center" sx={{ flexShrink: 0 }}>
                         <Switch
                           checked={Boolean(rule.is_active)}
                           onChange={() => handleToggle(rule.id)}
@@ -232,22 +269,21 @@ export default function Alerts() {
                         >
                           <DeleteIcon fontSize="small" />
                         </IconButton>
-                      </Box>
+                      </Stack>
                     </Box>
 
-                    <Box sx={{ mb: 2, display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                    <Stack direction="row" spacing={1} flexWrap="wrap" sx={{ gap: 1 }}>
                       <Chip
                         icon={<CodeIcon fontSize="small" />}
-                        label={rule.target_service ? rule.target_service : 'All Services'}
+                        label={rule.target_service || 'All Services'}
                         size="small"
-                        sx={{ bgcolor: 'rgba(255,255,255,0.05)', borderRadius: 1 }}
+                        sx={{ bgcolor: 'rgba(148,163,184,0.1)', fontFamily: '"JetBrains Mono", monospace' }}
                       />
                       <Chip
                         label={`Level: ${rule.log_level}`}
                         size="small"
                         color={color}
                         variant="outlined"
-                        sx={{ borderRadius: 1 }}
                       />
                       {rule.webhook_url && (
                         <Chip
@@ -256,28 +292,35 @@ export default function Alerts() {
                           size="small"
                           color="secondary"
                           variant="outlined"
-                          sx={{ borderRadius: 1 }}
                         />
                       )}
+                    </Stack>
+
+                    <Divider />
+
+                    <Box>
+                      <Typography
+                        variant="caption"
+                        color="text.secondary"
+                        sx={{ textTransform: 'uppercase', letterSpacing: '0.06em', fontWeight: 700, display: 'block', mb: 1 }}
+                      >
+                        Trigger Condition
+                      </Typography>
+                      <Typography
+                        variant="body2"
+                        sx={{
+                          fontFamily: '"JetBrains Mono", monospace',
+                          bgcolor: 'rgba(6,13,24,0.65)',
+                          p: 1.5,
+                          borderRadius: 2.5,
+                          border: '1px solid',
+                          borderColor: 'divider',
+                          color: rule.is_active ? 'primary.light' : 'text.disabled',
+                        }}
+                      >
+                        IF count &gt;= {rule.threshold_count} in {rule.time_window_minutes} min window
+                      </Typography>
                     </Box>
-
-                    <Divider sx={{ mb: 2 }} />
-
-                    <Typography variant="caption" color="text.secondary" sx={{ textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: 600 }}>
-                      Trigger Condition
-                    </Typography>
-                    <Typography variant="body2" sx={{
-                      fontFamily: 'monospace',
-                      mt: 1,
-                      bgcolor: 'rgba(0,0,0,0.3)',
-                      p: 1.5,
-                      borderRadius: 2,
-                      border: '1px solid',
-                      borderColor: 'divider',
-                      color: rule.is_active ? 'primary.light' : 'text.disabled',
-                    }}>
-                      IF count &gt;= {rule.threshold_count} in {rule.time_window_minutes} min window
-                    </Typography>
                   </CardContent>
                 </Card>
               </Grid>
@@ -292,7 +335,7 @@ export default function Alerts() {
           Create New Alert Rule
         </DialogTitle>
         <form onSubmit={handleCreateRule}>
-          <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
+          <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2.25, pt: 1 }}>
             <Typography variant="body2" color="text.secondary">
               Triggers live dashboard alerts and optional Discord/Slack notifications when breached.
             </Typography>
@@ -329,7 +372,7 @@ export default function Alerts() {
             </FormControl>
 
             <Grid container spacing={2}>
-              <Grid item xs={6}>
+              <Grid size={{ xs: 12, sm: 6 }}>
                 <TextField
                   label="Threshold Count"
                   type="number"
@@ -340,7 +383,7 @@ export default function Alerts() {
                   onChange={(e) => setThresholdCount(e.target.value)}
                 />
               </Grid>
-              <Grid item xs={6}>
+              <Grid size={{ xs: 12, sm: 6 }}>
                 <TextField
                   label="Time Window (Minutes)"
                   type="number"
@@ -362,7 +405,7 @@ export default function Alerts() {
               onChange={(e) => setWebhookUrl(e.target.value)}
             />
           </DialogContent>
-          <DialogActions sx={{ p: 2.5 }}>
+          <DialogActions sx={{ p: 2.5, gap: 1 }}>
             <Button onClick={() => setOpenDialog(false)} color="inherit">
               Cancel
             </Button>

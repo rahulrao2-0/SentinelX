@@ -5,3 +5,6 @@ Frontend/.env
 SentinelX-sdk/
 Test.js
 docker-compose.yml
+node_modules/
+**/.env
+Backend/src/.env

@@ -243,32 +243,58 @@ sequenceDiagram
 
 ```
 SentinelX/
-├── ARCHITECTURE.md                  # <-- You are here (System Architecture & Diagrams)
+├── ARCHITECTURE.md                  # <-- System Architecture & Pipeline Diagrams
 ├── architecture_diagram.html        # <-- Double-clickable interactive HTML visualizer
+├── docker-compose.yml               # Kafka, Redis, Elasticsearch services
 ├── Backend/
-│   ├── app.js                       # Express setup, Socket.io, background service init
-│   ├── src/
-│   │   ├── config/
-│   │   │   └── db.js                # MySQL pool connection
-│   │   ├── controllers/
-│   │   │   └── auth.js              # SignupProjectAdministrator, LoginUser, JoinProject
-│   │   ├── kafka/
-│   │   │   ├── config.js            # Kafka client setup (brokers)
-│   │   │   ├── producer.js          # sendLogToKafka (logs-raw)
-│   │   │   └── consumer.js          # Kafka consumer (live stream)
-│   │   └── routes/
-│   │       ├── auth.js              # Authentication endpoints
-│   │       └── logs.js              # /api/logs/ingest
+│   ├── app.js                       # Express setup, Socket.io, background Kafka/DB init
+│   ├── package.json
+│   ├── test/
+│   │   └── sentinelx.test.js        # Unit & SDK buffering tests (node --test)
+│   └── src/
+│       ├── config/
+│       │   ├── db.js                # MySQL connection pool
+│       │   ├── elasticsearch.js     # Elasticsearch index & mapping init
+│       │   ├── env.js               # Environment loader
+│       │   └── redis.js             # ioredis client
+│       ├── controllers/
+│       │   ├── alerts.js            # Alert rules & incident resolution CRUD
+│       │   └── auth.js              # SignupProjectAdministrator, LoginUser, JoinProject
+│       ├── kafka/
+│       │   ├── config.js            # KafkaJS broker client
+│       │   ├── producer.js          # Batched producer -> logs-raw
+│       │   ├── consumer.js          # Consumer 1: live-stream-group (Socket.IO)
+│       │   ├── esWriter.js          # Consumer 2: es-writer-group (Elasticsearch bulk)
+│       │   ├── alertChecker.js      # Consumer 3: alert-checker-group (threshold rules)
+│       │   └── anomalyDetector.js   # Consumer 4: anomaly-detector-group (baseline spikes)
+│       ├── middlewares/
+│       │   ├── apiKeyMiddleware.js  # x-api-key lookup & project verification
+│       │   ├── authMiddleware.js    # JWT cookie authentication
+│       │   └── rateLimiter.js       # Redis per-project ingest rate limiter
+│       ├── routes/
+│       │   ├── alerts.js            # /api/alerts CRUD
+│       │   ├── auth.js              # /api/auth endpoints
+│       │   ├── incidents.js         # /api/incidents endpoints
+│       │   └── logs.js              # /api/logs/ingest, search, stats, services, trace
+│       ├── services/
+│       │   ├── elasticApi.js        # Hybrid NL search, trace chain, 24h aggregations
+│       │   ├── incidentNotifier.js  # Shared incident DB writer, Socket alert, webhooks
+│       │   └── Socket.js            # JWT Socket.IO rooms + Debug Room chat & pins
+│       └── utils/
+│           ├── anomalyMath.js       # Baseline mean/stdDev/Z-score spike calculation
+│           └── jwt.js               # JWT sign & verify
 ├── Frontend/
-│   ├── src/
-│   │   ├── pages/
-│   │   │   ├── Dashboard.jsx        # Stats & active incidents
-│   │   │   ├── SearchLogs.jsx       # Log query & trace viewing
-│   │   │   ├── Alerts.jsx           # Alert rule management
-│   │   │   ├── DebugRoom.jsx        # Real-time log stream & team chat
-│   │   │   └── Login.jsx            # Sign in / Admin signup / Engineer join
-│   │   └── context/
-│   │       └── AuthContext.jsx      # User session management
+│   └── src/
+│       ├── pages/
+│       │   ├── Dashboard.jsx        # 24h charts, top errors, active incidents & postmortems
+│       │   ├── SearchLogs.jsx       # Hybrid NL search, service filter, metadata & traces
+│       │   ├── Alerts.jsx           # Alert rule management & Discord/Slack webhooks
+│       │   ├── DebugRoom.jsx        # Real-time log stream, pinned findings & team chat
+│       │   └── Login.jsx            # Sign in / Admin signup / Engineer join
+│       └── context/
+│           └── AuthContext.jsx      # User session management
 └── SentinelX-sdk/
-    └── index.js                     # Client SDK (sentinelx.init & sentinelx.log)
+    └── index.js                     # Client SDK (batching + uncaught exception hooks)
 ```
+
+> **Implementation Note:** In single-node mode (`Option A`), Kafka consumers emit `new_log` and `new_alert` directly to Socket.IO tenant rooms (`live_logs_{projectId}`) via `io.to(...)` without Redis Pub/Sub.

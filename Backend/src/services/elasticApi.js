@@ -1,5 +1,6 @@
 import { esClient, LOGS_INDEX } from "../config/elasticsearch.js";
 import { redis } from "../config/redis.js";
+import { callLLM } from "./llmClient.js";
 
 const VALID_LEVELS = new Set(["error", "warn", "info"]);
 
@@ -26,16 +27,18 @@ const STOP_WORDS = new Set([
 ]);
 
 /**
- * Cache-Aside helper: checks Redis first, falls back cleanly if Redis is down.
+ * Cache-Aside helper: checks Redis first unless bypassed, falls back cleanly if Redis is down.
  */
-const withRedisCache = async (cacheKey, ttlSeconds, fetcher) => {
-  try {
-    const cached = await redis.get(cacheKey);
-    if (cached) {
-      return { ...JSON.parse(cached), cached: true };
+const withRedisCache = async (cacheKey, ttlSeconds, fetcher, bypassCache = false) => {
+  if (!bypassCache) {
+    try {
+      const cached = await redis.get(cacheKey);
+      if (cached) {
+        return { ...JSON.parse(cached), cached: true };
+      }
+    } catch (err) {
+      console.warn("⚠️ Redis read skipped:", err.message);
     }
-  } catch (err) {
-    console.warn("⚠️ Redis read skipped:", err.message);
   }
 
   const freshData = await fetcher();
@@ -86,7 +89,7 @@ Rules:
 /**
  * Validate parsed intent strictly before building any Elasticsearch query.
  */
-const sanitizeIntent = (raw = {}, projectServices = []) => {
+export const sanitizeIntent = (raw = {}, projectServices = []) => {
   const level = VALID_LEVELS.has(raw.level) ? raw.level : null;
 
   let service =
@@ -118,7 +121,7 @@ const sanitizeIntent = (raw = {}, projectServices = []) => {
 /**
  * Deterministic fallback parser matching dynamically against this project's real services.
  */
-const parseWithRules = (rawQuery = "", projectServices = []) => {
+export const parseWithRules = (rawQuery = "", projectServices = []) => {
   let remaining = rawQuery.trim().toLowerCase();
   let level = null;
   let service = null;
@@ -195,49 +198,13 @@ const parseWithRules = (rawQuery = "", projectServices = []) => {
  * Optional LLM intent extractor (supports GROQ_API_KEY or GEMINI_API_KEY with 2.5s timeout).
  */
 const extractIntentWithLLM = async (rawQuery, projectServices) => {
-  const groqKey = process.env.GROQ_API_KEY?.trim();
-  const geminiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!groqKey && !geminiKey) return null;
-
-  const systemPrompt = buildSystemPrompt(projectServices);
-  let content = null;
-
-  if (groqKey) {
-    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${groqKey}`,
-      },
-      signal: AbortSignal.timeout(2500),
-      body: JSON.stringify({
-        model: "llama-3.1-8b-instant",
-        temperature: 0,
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: rawQuery },
-        ],
-      }),
-    });
-    if (!res.ok) throw new Error(`Groq HTTP ${res.status}`);
-    const data = await res.json();
-    content = data.choices?.[0]?.message?.content;
-  } else if (geminiKey) {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${geminiKey}`;
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: AbortSignal.timeout(2500),
-      body: JSON.stringify({
-        generationConfig: { temperature: 0, responseMimeType: "application/json" },
-        contents: [{ parts: [{ text: `${systemPrompt}\n\nQuery: "${rawQuery}"` }] }],
-      }),
-    });
-    if (!res.ok) throw new Error(`Gemini HTTP ${res.status}`);
-    const data = await res.json();
-    content = data.candidates?.[0]?.content?.parts?.[0]?.text;
-  }
+  const content = await callLLM({
+    systemPrompt: buildSystemPrompt(projectServices),
+    userPrompt: rawQuery,
+    jsonMode: true,
+    timeoutMs: 5000,
+    temperature: 0,
+  });
 
   if (!content) return null;
   return sanitizeIntent(JSON.parse(content), projectServices);
@@ -279,12 +246,16 @@ export const searchLogs = async ({
   level = null,
   service = null,
   size = 50,
+  bypassCache = false,
 }) => {
   const safeSize = Math.min(Math.max(Number(size) || 50, 1), 200);
   const normalizedQ = q.trim().toLowerCase();
   const cacheKey = `search:${projectId}:${normalizedQ}:${level || ""}:${service || ""}:${safeSize}`;
 
-  return withRedisCache(cacheKey, 30, async () => {
+  return withRedisCache(
+    cacheKey,
+    30,
+    async () => {
     const { intent, parser } = await resolveSearchIntent(q, projectId);
 
     const effectiveLevel = VALID_LEVELS.has(level) ? level : intent.level;
@@ -366,7 +337,7 @@ export const searchLogs = async ({
         excludeText: intent.excludeText,
       },
     };
-  });
+  }, bypassCache);
 };
 
 /**

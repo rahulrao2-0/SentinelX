@@ -1,8 +1,30 @@
 import { v4 as uuidv4 } from "uuid";
 import { pool } from "../config/db.js";
 import { redis } from "../config/redis.js";
+import { analyzeAndPersistIncident } from "../services/incidentNotifier.js";
 
 const VALID_LEVELS = new Set(["error", "warn", "info"]);
+
+const INCIDENT_SELECT_SQL = `
+  SELECT
+    i.id,
+    i.project_id,
+    i.rule_id,
+    ar.name AS rule_name,
+    COALESCE(ar.rule_type, 'threshold') AS rule_type,
+    ar.target_service,
+    ar.log_level,
+    ar.threshold_count,
+    ar.time_window_minutes,
+    i.trigger_message,
+    i.ai_analysis,
+    i.status,
+    i.triggered_at,
+    i.resolved_at,
+    i.postmortem_notes
+  FROM incidents i
+  JOIN alert_rules ar ON i.rule_id = ar.id
+`;
 
 const invalidateRulesCache = async (projectId) => {
   try {
@@ -33,32 +55,42 @@ const isValidWebhookUrl = (url) => {
 };
 
 /**
- * Ensure optional webhook_url column exists on alert_rules without requiring manual SQL migrations.
+ * Ensure optional alert/incident columns exist without requiring manual SQL migrations.
  */
 export const ensureAlertColumns = async () => {
-  const [cols] = await pool.execute(
-    `SELECT COLUMN_NAME
-     FROM INFORMATION_SCHEMA.COLUMNS
-     WHERE TABLE_SCHEMA = DATABASE()
-       AND TABLE_NAME = 'alert_rules'
-       AND COLUMN_NAME = 'webhook_url'`
-  );
-
-  if (cols.length === 0) {
-    await pool.execute(
-      "ALTER TABLE alert_rules ADD COLUMN webhook_url VARCHAR(500) NULL"
+  const ensureCol = async (table, column, ddl) => {
+    const [cols] = await pool.execute(
+      `SELECT COLUMN_NAME
+       FROM INFORMATION_SCHEMA.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE()
+         AND TABLE_NAME = ?
+         AND COLUMN_NAME = ?`,
+      [table, column]
     );
-    console.log("✅ Added webhook_url column to alert_rules");
-  }
+    if (cols.length === 0) {
+      await pool.execute(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`);
+      console.log(`✅ Added ${column} column to ${table}`);
+    }
+  };
+
+  await ensureCol("alert_rules", "webhook_url", "VARCHAR(500) NULL");
+  await ensureCol(
+    "alert_rules",
+    "rule_type",
+    "VARCHAR(30) NOT NULL DEFAULT 'threshold'"
+  );
+  await ensureCol("incidents", "trigger_message", "VARCHAR(500) NULL");
+  await ensureCol("incidents", "ai_analysis", "TEXT NULL");
 };
 
 export const getAlertRules = async (req, res) => {
   try {
     const [rows] = await pool.execute(
       `SELECT id, project_id, name, target_service, log_level, threshold_count,
-              time_window_minutes, is_active, webhook_url, created_at
+              time_window_minutes, is_active, webhook_url, rule_type, created_at
        FROM alert_rules
        WHERE project_id = ?
+         AND (rule_type IS NULL OR rule_type = 'threshold')
        ORDER BY created_at DESC`,
       [req.user.projectId]
     );
@@ -200,21 +232,7 @@ export const deleteAlertRule = async (req, res) => {
 export const getIncidents = async (req, res) => {
   try {
     const [rows] = await pool.execute(
-      `SELECT
-         i.id,
-         i.project_id,
-         i.rule_id,
-         ar.name AS rule_name,
-         ar.target_service,
-         ar.log_level,
-         ar.threshold_count,
-         ar.time_window_minutes,
-         i.status,
-         i.triggered_at,
-         i.resolved_at,
-         i.postmortem_notes
-       FROM incidents i
-       JOIN alert_rules ar ON i.rule_id = ar.id
+      `${INCIDENT_SELECT_SQL}
        WHERE i.project_id = ?
        ORDER BY i.triggered_at DESC
        LIMIT 100`,
@@ -225,6 +243,42 @@ export const getIncidents = async (req, res) => {
   } catch (err) {
     console.error("getIncidents error:", err);
     return res.status(500).json({ success: false, message: "Failed to fetch incidents" });
+  }
+};
+
+export const analyzeIncident = async (req, res) => {
+  const { id } = req.params;
+  const projectId = req.user.projectId;
+
+  try {
+    const [rows] = await pool.execute(
+      `${INCIDENT_SELECT_SQL}
+       WHERE i.id = ? AND i.project_id = ?`,
+      [id, projectId]
+    );
+    if (rows.length === 0) {
+      return res.status(404).json({ success: false, message: "Incident not found" });
+    }
+
+    const analysis = await analyzeAndPersistIncident({
+      incident: rows[0],
+      io: req.app.get("io"),
+    });
+
+    if (!analysis) {
+      return res.status(503).json({
+        success: false,
+        message: "AI analysis unavailable (check GROQ_API_KEY/GEMINI_API_KEY or logs)",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      incident: { ...rows[0], ai_analysis: analysis },
+    });
+  } catch (err) {
+    console.error("analyzeIncident error:", err);
+    return res.status(500).json({ success: false, message: "Failed to analyze incident" });
   }
 };
 
@@ -254,11 +308,7 @@ export const resolveIncident = async (req, res) => {
     await clearAlertRedisState(projectId, rows[0].rule_id);
 
     const [updated] = await pool.execute(
-      `SELECT
-         i.id, i.project_id, i.rule_id, ar.name AS rule_name, ar.target_service,
-         ar.log_level, i.status, i.triggered_at, i.resolved_at, i.postmortem_notes
-       FROM incidents i
-       JOIN alert_rules ar ON i.rule_id = ar.id
+      `${INCIDENT_SELECT_SQL}
        WHERE i.id = ?`,
       [id]
     );

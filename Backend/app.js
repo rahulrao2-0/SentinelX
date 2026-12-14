@@ -14,6 +14,7 @@ import { connectProducer } from "./src/kafka/producer.js";
 import { startConsumer } from "./src/kafka/consumer.js";
 import { startEsWriter } from "./src/kafka/esWriter.js";
 import { startAlertChecker } from "./src/kafka/alertChecker.js";
+import { startAnomalyDetector } from "./src/kafka/anomalyDetector.js";
 import { ensureAlertColumns } from "./src/controllers/alerts.js";
 import { initSocket } from "./src/services/Socket.js";
 import { initRedis } from "./src/config/redis.js";
@@ -32,6 +33,7 @@ export const io = new Server(httpServer, {
 });
 
 initSocket(io);
+app.set("io", io);
 
 app.use(
   cors({
@@ -64,6 +66,7 @@ const initServices = async () => {
       startConsumer(io),
       startEsWriter(),
       startAlertChecker(io),
+      startAnomalyDetector(io),
     ]);
     console.log("✅ Kafka services initialized");
   } catch (err) {

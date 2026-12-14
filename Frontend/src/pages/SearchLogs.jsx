@@ -4,6 +4,8 @@ import {
   Typography,
   TextField,
   Paper,
+  Card,
+  CardContent,
   InputAdornment,
   IconButton,
   Chip,
@@ -21,6 +23,10 @@ import {
   DialogActions,
   Button,
   Stack,
+  FormControl,
+  Select,
+  MenuItem,
+  Tooltip,
   alpha,
 } from '@mui/material';
 import {
@@ -30,9 +36,11 @@ import {
   Bolt as CacheIcon,
   Storage as EsIcon,
   Error as ErrorIcon,
+  Refresh as RefreshIcon,
+  Code as MetaIcon,
 } from '@mui/icons-material';
 
-const BaseUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+const BaseUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
 const QUICK_PROMPTS = [
   'errors in the last hour',
@@ -45,6 +53,8 @@ const LEVEL_FILTERS = ['all', 'error', 'warn', 'info'];
 export default function SearchLogs() {
   const [query, setQuery] = useState('');
   const [levelFilter, setLevelFilter] = useState('all');
+  const [serviceFilter, setServiceFilter] = useState('all');
+  const [services, setServices] = useState([]);
   const [logs, setLogs] = useState([]);
   const [summary, setSummary] = useState('');
   const [parser, setParser] = useState('none');
@@ -57,7 +67,9 @@ export default function SearchLogs() {
   const [traceData, setTraceData] = useState(null);
   const [traceError, setTraceError] = useState('');
 
-  const fetchLogs = useCallback(async (searchText, levelValue) => {
+  const [metaLog, setMetaLog] = useState(null);
+
+  const fetchLogs = useCallback(async (searchText, levelValue, serviceValue, bypassCache = false) => {
     setLoading(true);
     setErrorMsg('');
 
@@ -65,6 +77,8 @@ export default function SearchLogs() {
       const params = new URLSearchParams();
       if (searchText.trim()) params.set('q', searchText.trim());
       if (levelValue && levelValue !== 'all') params.set('level', levelValue);
+      if (serviceValue && serviceValue !== 'all') params.set('service', serviceValue);
+      if (bypassCache) params.set('fresh', '1');
 
       const res = await fetch(`${BaseUrl}/api/logs/search?${params.toString()}`, {
         credentials: 'include',
@@ -88,21 +102,30 @@ export default function SearchLogs() {
 
   useEffect(() => {
     let active = true;
-    fetch(`${BaseUrl}/api/logs/search`, { credentials: 'include' })
-      .then(async (res) => {
-        const data = await res.json();
+    Promise.all([
+      fetch(`${BaseUrl}/api/logs/search`, { credentials: 'include' }),
+      fetch(`${BaseUrl}/api/logs/services`, { credentials: 'include' }),
+    ])
+      .then(async ([searchRes, svcRes]) => {
+        const searchData = await searchRes.json();
+        const svcData = svcRes.ok ? await svcRes.json() : {};
         if (!active) return;
-        if (!res.ok) {
-          throw new Error(data.message || `Search failed (${res.status})`);
+
+        if (!searchRes.ok) {
+          throw new Error(searchData.message || `Search failed (${searchRes.status})`);
         }
-        setLogs(data.logs || []);
-        setSummary(data.summary || '');
-        setParser(data.parser || 'none');
-        setCached(Boolean(data.cached));
+        setLogs(searchData.logs || []);
+        setSummary(searchData.summary || '');
+        setParser(searchData.parser || 'none');
+        setCached(Boolean(searchData.cached));
+        if (Array.isArray(svcData.services)) {
+          setServices(svcData.services);
+        }
       })
       .catch((err) => {
         if (active) setErrorMsg(err.message || 'Unable to search logs.');
       });
+
     return () => {
       active = false;
     };
@@ -110,17 +133,22 @@ export default function SearchLogs() {
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    fetchLogs(query, levelFilter);
+    fetchLogs(query, levelFilter, serviceFilter);
   };
 
   const handleLevelChange = (nextLevel) => {
     setLevelFilter(nextLevel);
-    fetchLogs(query, nextLevel);
+    fetchLogs(query, nextLevel, serviceFilter);
+  };
+
+  const handleServiceChange = (nextService) => {
+    setServiceFilter(nextService);
+    fetchLogs(query, levelFilter, nextService);
   };
 
   const handleQuickPrompt = (promptText) => {
     setQuery(promptText);
-    fetchLogs(promptText, levelFilter);
+    fetchLogs(promptText, levelFilter, serviceFilter);
   };
 
   const handleOpenTrace = async (traceId) => {
@@ -162,17 +190,18 @@ export default function SearchLogs() {
   };
 
   return (
-    <Box>
-      <Box sx={{ mb: 3, textAlign: 'center' }}>
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+      <Box sx={{ textAlign: 'center', pt: { xs: 0.5, sm: 1 } }}>
         <Typography variant="h4" gutterBottom>
           Natural Language Search
         </Typography>
-        <Typography variant="body1" color="text.secondary">
+        <Typography variant="body2" color="text.secondary">
           Ask in plain English — powered by hybrid intent extraction, Elasticsearch, and Redis caching.
         </Typography>
       </Box>
 
-      <Box component="form" onSubmit={handleSubmit} sx={{ maxWidth: 820, mx: 'auto', mb: 3 }}>
+      {/* Search Form */}
+      <Box component="form" onSubmit={handleSubmit} sx={{ maxWidth: 840, width: '100%', mx: 'auto' }}>
         <TextField
           fullWidth
           variant="outlined"
@@ -182,31 +211,32 @@ export default function SearchLogs() {
           sx={{
             '& .MuiOutlinedInput-root': {
               bgcolor: 'background.paper',
-              borderRadius: 3,
-              boxShadow: (theme) => `0 8px 32px ${alpha(theme.palette.primary.main, 0.15)}`,
-              transition: 'all 0.3s',
+              borderRadius: 3.5,
+              boxShadow: (theme) => `0 10px 32px ${alpha(theme.palette.primary.main, 0.14)}`,
               '&.Mui-focused': {
-                boxShadow: (theme) => `0 8px 32px ${alpha(theme.palette.primary.main, 0.3)}`,
+                boxShadow: (theme) => `0 10px 32px ${alpha(theme.palette.primary.main, 0.28)}`,
               },
-              '& input': { p: 2.2, fontSize: '1.05rem' },
+              '& input': { py: { xs: 1.6, sm: 2 }, fontSize: { xs: '0.95rem', sm: '1.05rem' } },
             },
           }}
           InputProps={{
             startAdornment: (
-              <InputAdornment position="start" sx={{ pl: 1 }}>
-                <AiIcon sx={{ color: 'primary.main', fontSize: 28 }} />
+              <InputAdornment position="start">
+                <AiIcon sx={{ color: 'primary.main', fontSize: { xs: 22, sm: 26 } }} />
               </InputAdornment>
             ),
             endAdornment: (
-              <InputAdornment position="end" sx={{ pr: 1 }}>
+              <InputAdornment position="end">
                 <IconButton
                   type="submit"
                   disabled={loading}
+                  aria-label="Run search"
                   sx={{
-                    bgcolor: 'primary.main',
-                    color: '#fff',
-                    borderRadius: 2,
-                    '&:hover': { bgcolor: 'primary.dark' },
+                    background: 'linear-gradient(135deg, #38bdf8 0%, #6366f1 100%)',
+                    color: '#04111f',
+                    borderRadius: 2.5,
+                    p: 1.1,
+                    '&:hover': { opacity: 0.92 },
                   }}
                 >
                   {loading ? <CircularProgress size={20} color="inherit" /> : <SearchIcon />}
@@ -216,7 +246,7 @@ export default function SearchLogs() {
           }}
         />
 
-        <Stack direction="row" spacing={1} sx={{ mt: 1.5, justifyContent: 'center', flexWrap: 'wrap', gap: 1 }}>
+        <Stack direction="row" spacing={1} sx={{ mt: 1.75, justifyContent: 'center', flexWrap: 'wrap', gap: 1 }}>
           {QUICK_PROMPTS.map((prompt) => (
             <Chip
               key={prompt}
@@ -231,27 +261,64 @@ export default function SearchLogs() {
         </Stack>
       </Box>
 
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, mb: 2 }}>
-        <Stack direction="row" spacing={1} alignItems="center">
-          <Typography variant="h6" sx={{ fontWeight: 600, mr: 1 }}>
-            Logs
-          </Typography>
-          {LEVEL_FILTERS.map((lvl) => (
-            <Chip
-              key={lvl}
-              label={lvl.toUpperCase()}
+      {/* Filter & Status Bar */}
+      <Box
+        sx={{
+          display: 'flex',
+          flexDirection: { xs: 'column', lg: 'row' },
+          justifyContent: 'space-between',
+          alignItems: { xs: 'stretch', lg: 'center' },
+          gap: 2,
+        }}
+      >
+        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" sx={{ gap: 1.25 }}>
+          <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap">
+            {LEVEL_FILTERS.map((lvl) => (
+              <Chip
+                key={lvl}
+                label={lvl.toUpperCase()}
+                size="small"
+                color={levelFilter === lvl ? (lvl === 'all' ? 'primary' : getLevelColor(lvl)) : 'default'}
+                variant={levelFilter === lvl ? 'filled' : 'outlined'}
+                clickable
+                onClick={() => handleLevelChange(lvl)}
+              />
+            ))}
+          </Stack>
+
+          <FormControl size="small" sx={{ minWidth: { xs: '100%', sm: 185 } }}>
+            <Select
+              value={serviceFilter}
+              onChange={(e) => handleServiceChange(e.target.value)}
+              displayEmpty
+              sx={{ fontSize: '0.85rem' }}
+            >
+              <MenuItem value="all">All Services</MenuItem>
+              {services.map((svc) => (
+                <MenuItem key={svc} value={svc}>
+                  {svc}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+
+          <Tooltip title="Bypass 30s Redis search cache and query Elasticsearch directly">
+            <Button
               size="small"
-              color={levelFilter === lvl ? (lvl === 'all' ? 'primary' : getLevelColor(lvl)) : 'default'}
-              variant={levelFilter === lvl ? 'filled' : 'outlined'}
-              clickable
-              onClick={() => handleLevelChange(lvl)}
-            />
-          ))}
+              variant="outlined"
+              startIcon={<RefreshIcon />}
+              disabled={loading}
+              onClick={() => fetchLogs(query, levelFilter, serviceFilter, true)}
+              sx={{ width: { xs: '100%', sm: 'auto' } }}
+            >
+              Fresh Query
+            </Button>
+          </Tooltip>
         </Stack>
 
         {summary && (
-          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
-            <Typography variant="body2" color="text.secondary">
+          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" sx={{ gap: 1 }}>
+            <Typography variant="caption" color="text.secondary">
               {summary}
             </Typography>
             {parser !== 'none' && (
@@ -274,86 +341,174 @@ export default function SearchLogs() {
       </Box>
 
       {errorMsg && (
-        <Alert severity="error" sx={{ mb: 2, borderRadius: 2 }}>
+        <Alert severity="error" sx={{ borderRadius: 2.5 }}>
           {errorMsg}
         </Alert>
       )}
 
-      <TableContainer component={Paper} sx={{ borderRadius: 2, border: '1px solid', borderColor: 'divider' }}>
-        <Table>
-          <TableHead sx={{ bgcolor: (theme) => alpha(theme.palette.primary.main, 0.05) }}>
-            <TableRow>
-              <TableCell sx={{ fontWeight: 600 }}>Timestamp</TableCell>
-              <TableCell sx={{ fontWeight: 600 }}>Level</TableCell>
-              <TableCell sx={{ fontWeight: 600 }}>Service</TableCell>
-              <TableCell sx={{ fontWeight: 600 }}>Message</TableCell>
-              <TableCell sx={{ fontWeight: 600 }}>Trace ID</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {logs.length === 0 && !loading ? (
-              <TableRow>
-                <TableCell colSpan={5} align="center" sx={{ py: 4, color: 'text.secondary' }}>
-                  No matching logs found for your project.
-                </TableCell>
-              </TableRow>
-            ) : (
-              logs.map((log) => (
-                <TableRow key={log.id} hover sx={{ '&:last-child td, &:last-child th': { border: 0 } }}>
-                  <TableCell sx={{ color: 'text.secondary', fontFamily: 'monospace', fontSize: '0.8rem', whiteSpace: 'nowrap' }}>
-                    {formatTimestamp(log.timestamp || log.receivedAt)}
-                  </TableCell>
-                  <TableCell>
-                    <Chip
-                      label={(log.level || 'info').toUpperCase()}
-                      color={getLevelColor(log.level)}
-                      size="small"
-                      sx={{ fontWeight: 'bold', borderRadius: 1.5, px: 0.5 }}
-                    />
-                  </TableCell>
-                  <TableCell>
+      {/* Results */}
+      {logs.length === 0 && !loading ? (
+        <Card>
+          <CardContent sx={{ py: 5, textAlign: 'center' }}>
+            <Typography variant="body2" color="text.secondary">
+              No matching logs found for your project.
+            </Typography>
+          </CardContent>
+        </Card>
+      ) : (
+        <>
+          {/* Mobile Stacked Log Cards */}
+          <Stack spacing={1.75} sx={{ display: { xs: 'flex', md: 'none' } }}>
+            {logs.map((log) => {
+              const hasMeta = log.metadata && Object.keys(log.metadata).length > 0;
+              return (
+                <Card key={log.id}>
+                  <CardContent sx={{ p: 2.25, display: 'flex', flexDirection: 'column', gap: 1.25 }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                      <Stack direction="row" spacing={1} alignItems="center">
+                        <Chip label={(log.level || 'info').toUpperCase()} color={getLevelColor(log.level)} size="small" />
+                        <Chip
+                          label={log.service || 'unknown-service'}
+                          size="small"
+                          variant="outlined"
+                          sx={{ fontFamily: '"JetBrains Mono", monospace' }}
+                        />
+                      </Stack>
+                      <Typography variant="caption" color="text.secondary" sx={{ fontFamily: '"JetBrains Mono", monospace' }}>
+                        {formatTimestamp(log.timestamp || log.receivedAt)}
+                      </Typography>
+                    </Box>
+
                     <Typography
                       variant="body2"
                       sx={{
-                        bgcolor: 'rgba(255,255,255,0.05)',
-                        display: 'inline-block',
-                        px: 1,
-                        py: 0.5,
-                        borderRadius: 1,
-                        fontFamily: 'monospace',
-                        fontSize: '0.8rem',
+                        fontFamily: '"JetBrains Mono", monospace',
+                        fontSize: '0.84rem',
+                        wordBreak: 'break-word',
+                        bgcolor: 'rgba(6,13,24,0.6)',
+                        p: 1.25,
+                        borderRadius: 2,
                       }}
                     >
-                      {log.service || 'unknown-service'}
+                      {log.message}
                     </Typography>
-                  </TableCell>
-                  <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.88rem' }}>
-                    {log.message}
-                  </TableCell>
-                  <TableCell>
-                    {log.traceId ? (
-                      <Chip
-                        icon={<TraceIcon fontSize="small" />}
-                        label={log.traceId}
-                        size="small"
-                        color="primary"
-                        variant="outlined"
-                        clickable
-                        onClick={() => handleOpenTrace(log.traceId)}
-                        sx={{ fontFamily: 'monospace' }}
-                      />
-                    ) : (
-                      <Typography variant="caption" color="text.disabled">
-                        —
-                      </Typography>
+
+                    {(log.traceId || hasMeta) && (
+                      <Stack direction="row" spacing={1} flexWrap="wrap" sx={{ gap: 1 }}>
+                        {log.traceId && (
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            startIcon={<TraceIcon />}
+                            onClick={() => handleOpenTrace(log.traceId)}
+                            sx={{ fontFamily: '"JetBrains Mono", monospace', fontSize: '0.75rem' }}
+                          >
+                            {log.traceId}
+                          </Button>
+                        )}
+                        {hasMeta && (
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            color="secondary"
+                            startIcon={<MetaIcon />}
+                            onClick={() => setMetaLog(log)}
+                          >
+                            Metadata
+                          </Button>
+                        )}
+                      </Stack>
                     )}
-                  </TableCell>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </Stack>
+
+          {/* Desktop Table */}
+          <TableContainer
+            component={Paper}
+            sx={{
+              display: { xs: 'none', md: 'block' },
+              borderRadius: 3.5,
+              border: '1px solid',
+              borderColor: 'divider',
+              bgcolor: 'background.paper',
+            }}
+          >
+            <Table>
+              <TableHead sx={{ bgcolor: 'rgba(148,163,184,0.05)' }}>
+                <TableRow>
+                  <TableCell sx={{ fontWeight: 700 }}>Timestamp</TableCell>
+                  <TableCell sx={{ fontWeight: 700 }}>Level</TableCell>
+                  <TableCell sx={{ fontWeight: 700 }}>Service</TableCell>
+                  <TableCell sx={{ fontWeight: 700 }}>Message</TableCell>
+                  <TableCell sx={{ fontWeight: 700 }}>Trace ID</TableCell>
+                  <TableCell align="right" sx={{ fontWeight: 700 }}>Details</TableCell>
                 </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </TableContainer>
+              </TableHead>
+              <TableBody>
+                {logs.map((log) => {
+                  const hasMeta = log.metadata && Object.keys(log.metadata).length > 0;
+                  return (
+                    <TableRow key={log.id} hover sx={{ '&:last-child td, &:last-child th': { border: 0 } }}>
+                      <TableCell sx={{ color: 'text.secondary', fontFamily: '"JetBrains Mono", monospace', fontSize: '0.78rem', whiteSpace: 'nowrap' }}>
+                        {formatTimestamp(log.timestamp || log.receivedAt)}
+                      </TableCell>
+                      <TableCell>
+                        <Chip
+                          label={(log.level || 'info').toUpperCase()}
+                          color={getLevelColor(log.level)}
+                          size="small"
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <Chip
+                          label={log.service || 'unknown-service'}
+                          size="small"
+                          sx={{ bgcolor: 'rgba(148,163,184,0.1)', fontFamily: '"JetBrains Mono", monospace', fontSize: '0.78rem' }}
+                        />
+                      </TableCell>
+                      <TableCell sx={{ fontFamily: '"JetBrains Mono", monospace', fontSize: '0.85rem', wordBreak: 'break-word' }}>
+                        {log.message}
+                      </TableCell>
+                      <TableCell>
+                        {log.traceId ? (
+                          <Chip
+                            icon={<TraceIcon fontSize="small" />}
+                            label={log.traceId}
+                            size="small"
+                            color="primary"
+                            variant="outlined"
+                            clickable
+                            onClick={() => handleOpenTrace(log.traceId)}
+                            sx={{ fontFamily: '"JetBrains Mono", monospace' }}
+                          />
+                        ) : (
+                          <Typography variant="caption" color="text.disabled">
+                            —
+                          </Typography>
+                        )}
+                      </TableCell>
+                      <TableCell align="right">
+                        {hasMeta ? (
+                          <Tooltip title="Inspect log metadata & stack">
+                            <IconButton size="small" onClick={() => setMetaLog(log)}>
+                              <MetaIcon fontSize="small" color="primary" />
+                            </IconButton>
+                          </Tooltip>
+                        ) : (
+                          <Typography variant="caption" color="text.disabled">—</Typography>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </>
+      )}
 
       {/* Trace Correlation Modal */}
       <Dialog open={traceOpen} onClose={() => setTraceOpen(false)} maxWidth="md" fullWidth>
@@ -373,7 +528,7 @@ export default function SearchLogs() {
           {traceData && !traceLoading && (
             <Box>
               <Stack direction="row" spacing={1} sx={{ mb: 2, flexWrap: 'wrap', gap: 1 }}>
-                <Chip label={`Trace: ${traceData.traceId}`} size="small" sx={{ fontFamily: 'monospace' }} />
+                <Chip label={`Trace: ${traceData.traceId}`} size="small" sx={{ fontFamily: '"JetBrains Mono", monospace' }} />
                 <Chip label={`Steps: ${traceData.stepCount}`} size="small" color="primary" variant="outlined" />
                 <Chip label={`Duration: ${traceData.durationMs}ms`} size="small" variant="outlined" />
                 <Chip
@@ -385,7 +540,7 @@ export default function SearchLogs() {
               </Stack>
 
               {traceData.rootCause && (
-                <Alert icon={<ErrorIcon />} severity="error" sx={{ mb: 2 }}>
+                <Alert icon={<ErrorIcon />} severity="error" sx={{ mb: 2, borderRadius: 2.5 }}>
                   <strong>Likely Root Cause:</strong> [{traceData.rootCause.service}] {traceData.rootCause.message}
                 </Alert>
               )}
@@ -396,24 +551,25 @@ export default function SearchLogs() {
                     key={step.id || idx}
                     variant="outlined"
                     sx={{
-                      p: 1.5,
+                      p: 1.75,
+                      borderRadius: 2.5,
                       borderLeft: '4px solid',
                       borderLeftColor: step.level === 'error' ? 'error.main' : step.level === 'warn' ? 'warning.main' : 'primary.main',
                     }}
                   >
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.5 }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1, mb: 0.75 }}>
                       <Stack direction="row" spacing={1} alignItems="center">
                         <Typography variant="caption" sx={{ fontWeight: 700 }}>
                           #{idx + 1}
                         </Typography>
-                        <Chip label={step.service} size="small" sx={{ fontFamily: 'monospace' }} />
+                        <Chip label={step.service} size="small" sx={{ fontFamily: '"JetBrains Mono", monospace' }} />
                         <Chip label={(step.level || 'info').toUpperCase()} size="small" color={getLevelColor(step.level)} />
                       </Stack>
-                      <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
+                      <Typography variant="caption" color="text.secondary" sx={{ fontFamily: '"JetBrains Mono", monospace' }}>
                         {formatTimestamp(step.timestamp || step.receivedAt)}
                       </Typography>
                     </Box>
-                    <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>
+                    <Typography variant="body2" sx={{ fontFamily: '"JetBrains Mono", monospace', wordBreak: 'break-word' }}>
                       {step.message}
                     </Typography>
                   </Paper>
@@ -422,8 +578,38 @@ export default function SearchLogs() {
             </Box>
           )}
         </DialogContent>
-        <DialogActions>
+        <DialogActions sx={{ p: 2 }}>
           <Button onClick={() => setTraceOpen(false)}>Close</Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Metadata Inspector Modal */}
+      <Dialog open={Boolean(metaLog)} onClose={() => setMetaLog(null)} maxWidth="sm" fullWidth>
+        <DialogTitle sx={{ fontWeight: 700 }}>
+          Log Metadata — {metaLog?.service}
+        </DialogTitle>
+        <DialogContent dividers>
+          <Typography variant="body2" sx={{ fontFamily: '"JetBrains Mono", monospace', mb: 1.5, wordBreak: 'break-word' }}>
+            {metaLog?.message}
+          </Typography>
+          <Paper
+            variant="outlined"
+            sx={{
+              p: 2,
+              bgcolor: '#050a12',
+              fontFamily: '"JetBrains Mono", monospace',
+              fontSize: '0.82rem',
+              overflowX: 'auto',
+              whiteSpace: 'pre-wrap',
+              wordBreak: 'break-word',
+              borderRadius: 2.5,
+            }}
+          >
+            {JSON.stringify(metaLog?.metadata || {}, null, 2)}
+          </Paper>
+        </DialogContent>
+        <DialogActions sx={{ p: 2 }}>
+          <Button onClick={() => setMetaLog(null)}>Close</Button>
         </DialogActions>
       </Dialog>
     </Box>

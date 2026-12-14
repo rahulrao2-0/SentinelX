@@ -19,6 +19,7 @@ import {
   Snackbar,
   Alert,
   Button,
+  Chip,
   alpha,
 } from '@mui/material';
 import {
@@ -28,12 +29,14 @@ import {
   NotificationsActive as AlertsIcon,
   BugReport as DebugIcon,
   AccountCircle,
+  FiberManualRecord as DotIcon,
+  Logout as LogoutIcon,
 } from '@mui/icons-material';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
-const BaseUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
-const drawerWidth = 240;
+const BaseUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+const drawerWidth = 256;
 
 const menuItems = [
   { text: 'Overview', icon: <DashboardIcon />, path: '/' },
@@ -51,6 +54,9 @@ export default function Layout({ children }) {
   const navigate = useNavigate();
   const location = useLocation();
 
+  const currentPage =
+    menuItems.find((item) => item.path === location.pathname)?.text || 'SentinelX';
+
   useEffect(() => {
     const socket = io(BaseUrl, { withCredentials: true });
 
@@ -66,13 +72,17 @@ export default function Layout({ children }) {
       }
     });
 
+    socket.on('incident_updated', (patch) => {
+      window.dispatchEvent(new CustomEvent('sentinelx:incident_updated', { detail: patch }));
+    });
+
     return () => {
       socket.disconnect();
     };
   }, []);
 
   const handleDrawerToggle = () => {
-    setMobileOpen(!mobileOpen);
+    setMobileOpen((open) => !open);
   };
 
   const handleMenu = (event) => {
@@ -96,28 +106,49 @@ export default function Layout({ children }) {
   };
 
   const drawer = (
-    <Box sx={{ height: '100%', bgcolor: 'background.paper', display: 'flex', flexDirection: 'column' }}>
-      <Toolbar sx={{ my: 1 }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-          <Box sx={{
-            width: 32, height: 32, borderRadius: 1.5,
-            bgcolor: 'primary.main', display: 'flex',
-            alignItems: 'center', justifyContent: 'center',
-            boxShadow: '0 0 15px rgba(51, 153, 255, 0.5)',
-          }}>
-            <Typography variant="h6" sx={{ color: '#fff', fontWeight: 'bold', lineHeight: 1 }}>S</Typography>
-          </Box>
-          <Typography variant="h6" sx={{ fontWeight: 800, letterSpacing: '0.5px' }}>
-            SentinelX
+    <Box
+      sx={{
+        height: '100%',
+        bgcolor: '#08111f',
+        display: 'flex',
+        flexDirection: 'column',
+        p: 2,
+      }}
+    >
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, px: 1, py: 1.25 }}>
+        <Box
+          sx={{
+            width: 38,
+            height: 38,
+            borderRadius: 2.5,
+            background: 'linear-gradient(135deg, #38bdf8 0%, #6366f1 100%)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            boxShadow: '0 6px 20px rgba(56, 189, 248, 0.35)',
+          }}
+        >
+          <Typography variant="h6" sx={{ color: '#04111f', fontWeight: 800, lineHeight: 1 }}>
+            S
           </Typography>
         </Box>
-      </Toolbar>
-      <Divider sx={{ mb: 2, mx: 2 }} />
-      <List sx={{ px: 2 }}>
+        <Box>
+          <Typography variant="h6" sx={{ fontWeight: 800, letterSpacing: '-0.02em', lineHeight: 1.1 }}>
+            SentinelX
+          </Typography>
+          <Typography variant="caption" color="text.secondary">
+            Observability Cloud
+          </Typography>
+        </Box>
+      </Box>
+
+      <Divider sx={{ my: 2 }} />
+
+      <List sx={{ flexGrow: 1, p: 0 }}>
         {menuItems.map((item) => {
           const isActive = location.pathname === item.path;
           return (
-            <ListItem key={item.text} disablePadding sx={{ mb: 0.5 }}>
+            <ListItem key={item.text} disablePadding sx={{ mb: 1 }}>
               <ListItemButton
                 selected={isActive}
                 onClick={() => {
@@ -126,32 +157,37 @@ export default function Layout({ children }) {
                   setMobileOpen(false);
                 }}
                 sx={{
-                  py: 0.5, px: 1.5,
-                  borderRadius: 1,
+                  py: 1.2,
+                  px: 1.75,
+                  borderRadius: 2.5,
+                  border: '1px solid',
+                  borderColor: isActive ? alpha('#38bdf8', 0.35) : 'transparent',
                   '&.Mui-selected': {
-                    bgcolor: (theme) => alpha(theme.palette.primary.main, 0.15),
-                    color: 'primary.main',
+                    bgcolor: alpha('#38bdf8', 0.14),
+                    color: 'primary.light',
                     '&:hover': {
-                      bgcolor: (theme) => alpha(theme.palette.primary.main, 0.25),
+                      bgcolor: alpha('#38bdf8', 0.2),
                     },
                   },
                   '&:hover': {
-                    bgcolor: 'rgba(255,255,255,0.05)',
+                    bgcolor: 'rgba(148, 163, 184, 0.08)',
                   },
                 }}
               >
-                <ListItemIcon sx={{
-                  color: isActive ? 'primary.main' : 'text.secondary',
-                  minWidth: 28,
-                  '& svg': { fontSize: 18 },
-                }}>
+                <ListItemIcon
+                  sx={{
+                    color: isActive ? 'primary.main' : 'text.secondary',
+                    minWidth: 36,
+                    '& svg': { fontSize: 20 },
+                  }}
+                >
                   {item.icon}
                 </ListItemIcon>
                 <ListItemText
                   primary={item.text}
                   primaryTypographyProps={{
-                    fontWeight: isActive ? 600 : 500,
-                    fontSize: '0.75rem',
+                    fontWeight: isActive ? 700 : 500,
+                    fontSize: '0.9rem',
                   }}
                 />
               </ListItemButton>
@@ -159,67 +195,121 @@ export default function Layout({ children }) {
           );
         })}
       </List>
+
+      <Box
+        sx={{
+          p: 1.75,
+          borderRadius: 2.5,
+          bgcolor: 'rgba(15, 29, 49, 0.7)',
+          border: '1px solid',
+          borderColor: 'divider',
+        }}
+      >
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
+          Active Workspace
+        </Typography>
+        <Typography variant="body2" sx={{ fontWeight: 700, mb: 0.75 }} noWrap>
+          {user?.projectName || 'SentinelX'}
+        </Typography>
+        <Chip
+          icon={<DotIcon sx={{ fontSize: '10px !important' }} />}
+          label="Kafka + ES Online"
+          size="small"
+          color="success"
+          variant="outlined"
+          sx={{ width: '100%', justifyContent: 'flex-start' }}
+        />
+      </Box>
     </Box>
   );
 
   return (
-    <Box sx={{ display: 'flex', minHeight: '100vh', bgcolor: 'background.default' }}>
+    <Box sx={{ display: 'flex', minHeight: '100dvh', width: '100%', bgcolor: 'background.default' }}>
       <AppBar
         position="fixed"
         sx={{
           width: { sm: `calc(100% - ${drawerWidth}px)` },
           ml: { sm: `${drawerWidth}px` },
-          bgcolor: 'background.default',
-          borderBottom: 1,
+          bgcolor: alpha('#060d18', 0.82),
+          borderBottom: '1px solid',
           borderColor: 'divider',
           boxShadow: 'none',
-          backdropFilter: 'blur(8px)',
-          backgroundColor: (theme) => alpha(theme.palette.background.default, 0.8),
+          backdropFilter: 'blur(12px)',
         }}
       >
-        <Toolbar>
+        <Toolbar sx={{ gap: 1.5, minHeight: { xs: 60, sm: 68 }, px: { xs: 2, sm: 3 } }}>
           <IconButton
             color="inherit"
             edge="start"
             onClick={handleDrawerToggle}
-            sx={{ mr: 2, display: { sm: 'none' } }}
+            sx={{ display: { sm: 'none' }, bgcolor: 'rgba(148,163,184,0.08)', borderRadius: 2 }}
+            aria-label="Open navigation menu"
           >
             <MenuIcon />
           </IconButton>
-          <Box sx={{ flexGrow: 1 }} />
+
+          <Box sx={{ flexGrow: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 1.5 }}>
+            <Typography variant="subtitle1" sx={{ fontWeight: 700 }} noWrap>
+              {currentPage}
+            </Typography>
+            <Chip
+              label={user?.projectName || 'Project'}
+              size="small"
+              variant="outlined"
+              sx={{ display: { xs: 'none', sm: 'inline-flex' }, borderColor: 'divider' }}
+            />
+          </Box>
+
           <IconButton
-            size="large"
             onClick={handleOpenIncidents}
             title="Live Alert Notifications"
-            sx={{ color: unreadAlerts > 0 ? 'error.main' : 'text.secondary', mr: 0.5 }}
+            sx={{
+              color: unreadAlerts > 0 ? 'error.main' : 'text.secondary',
+              bgcolor: 'rgba(148,163,184,0.08)',
+              borderRadius: 2.5,
+            }}
           >
             <Badge badgeContent={unreadAlerts} color="error">
-              <AlertsIcon />
+              <AlertsIcon fontSize="small" />
             </Badge>
           </IconButton>
+
           <div>
             <IconButton
-              size="large"
               onClick={handleMenu}
-              sx={{ color: 'text.secondary', '&:hover': { color: 'primary.main' } }}
+              aria-label="Account menu"
+              sx={{
+                color: 'text.secondary',
+                bgcolor: 'rgba(148,163,184,0.08)',
+                borderRadius: 2.5,
+                '&:hover': { color: 'primary.main' },
+              }}
             >
-              <AccountCircle />
+              <AccountCircle fontSize="small" />
             </IconButton>
             <Menu
               anchorEl={anchorEl}
               open={Boolean(anchorEl)}
               onClose={handleClose}
               PaperProps={{
-                sx: { mt: 1.5, minWidth: 150, border: '1px solid', borderColor: 'divider' },
+                sx: { mt: 1.5, minWidth: 210, border: '1px solid', borderColor: 'divider', borderRadius: 3 },
               }}
             >
-              <MenuItem disabled sx={{ opacity: '1 !important', borderBottom: '1px solid', borderColor: 'divider', mb: 1, display: 'block' }}>
-                <Typography variant="body2" sx={{ fontWeight: 700 }}>{user?.name || 'Engineer'}</Typography>
+              <MenuItem
+                disabled
+                sx={{ opacity: '1 !important', borderBottom: '1px solid', borderColor: 'divider', mb: 1, display: 'block' }}
+              >
+                <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                  {user?.name || 'Engineer'}
+                </Typography>
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                  Role: {user?.role || 'engineer'} &bull; {user?.projectName || 'Local Mart'}
+                  {(user?.role || 'engineer').toUpperCase()} &bull; {user?.projectName || 'SentinelX'}
                 </Typography>
               </MenuItem>
-              <MenuItem onClick={handleLogout}>Log out</MenuItem>
+              <MenuItem onClick={handleLogout} sx={{ gap: 1.5, color: 'error.light' }}>
+                <LogoutIcon fontSize="small" />
+                Log out
+              </MenuItem>
             </Menu>
           </div>
         </Toolbar>
@@ -233,7 +323,7 @@ export default function Layout({ children }) {
           ModalProps={{ keepMounted: true }}
           sx={{
             display: { xs: 'block', sm: 'none' },
-            '& .MuiDrawer-paper': { boxSizing: 'border-box', width: drawerWidth, borderRight: 'none' },
+            '& .MuiDrawer-paper': { boxSizing: 'border-box', width: drawerWidth, borderRight: '1px solid rgba(148,163,184,0.14)' },
           }}
         >
           {drawer}
@@ -242,7 +332,7 @@ export default function Layout({ children }) {
           variant="permanent"
           sx={{
             display: { xs: 'none', sm: 'block' },
-            '& .MuiDrawer-paper': { boxSizing: 'border-box', width: drawerWidth, borderRight: '1px solid', borderColor: 'divider' },
+            '& .MuiDrawer-paper': { boxSizing: 'border-box', width: drawerWidth, borderRight: '1px solid rgba(148,163,184,0.14)' },
           }}
           open
         >
@@ -250,9 +340,20 @@ export default function Layout({ children }) {
         </Drawer>
       </Box>
 
-      <Box component="main" sx={{ flexGrow: 1, p: 1, width: { sm: `calc(100% - ${drawerWidth}px)` }, display: 'flex', flexDirection: 'column' }}>
-        <Toolbar />
-        {children}
+      <Box
+        component="main"
+        sx={{
+          flexGrow: 1,
+          minWidth: 0,
+          width: { sm: `calc(100% - ${drawerWidth}px)` },
+          display: 'flex',
+          flexDirection: 'column',
+        }}
+      >
+        <Toolbar sx={{ minHeight: { xs: 60, sm: 68 } }} />
+        <Box sx={{ p: { xs: 2, sm: 3, md: 3.5 }, flexGrow: 1, maxWidth: '100%' }}>
+          {children}
+        </Box>
       </Box>
 
       <Snackbar
@@ -270,7 +371,7 @@ export default function Layout({ children }) {
               View
             </Button>
           }
-          sx={{ width: '100%', boxShadow: 6 }}
+          sx={{ width: '100%', boxShadow: 6, borderRadius: 2.5 }}
         >
           <strong>{bannerAlert?.rule_name}</strong> —{' '}
           {bannerAlert?.target_service || 'All Services'} ({bannerAlert?.triggered_count || ''}{' '}
